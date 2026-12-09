@@ -78,7 +78,7 @@ list_models() {
         printf "  %-12s | %-20s | %-35s\n" "ENGINES" "MODEL_ID" "FILE" >&2
         echo "───────────────────────────────────────────────────────────────────────────────────" >&2
         
-        jq -r "${jq_filter} | (.engines | keys | join(\",\")) + \"|\" + .model_id + \"|\" + .file_name" "$models_file" 2>/dev/null | \
+        jq -r "${jq_filter} | (.engines | keys | join(\",\")) + \"|\" + .model_id + \"|\" + (.file_name // .display_name // \"-\")" "$models_file" 2>/dev/null | \
             while IFS='|' read -r engines id file; do
                 if [ -n "$id" ]; then
                     printf "  %-12s | %-20s | %-35s\n" "$engines" "$id" "$file" >&2
