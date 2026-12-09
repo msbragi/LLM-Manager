@@ -43,5 +43,13 @@
       "<end_of_turn>",
       "<eos>"
     ]
+  },
+  "qwen35-nonthinking": {
+    "template": "{{ if .System }}<|im_start|>system\n{{ .System }}<|im_end|>\n{{ end }}<|im_start|>user\n{{ .Prompt }}<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n{{ .Response }}<|im_end|>",
+    "stops": [
+      "<|im_end|>",
+      "<|im_start|>",
+      "<|endoftext|>"
+    ]
   }
 }

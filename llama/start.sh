@@ -13,7 +13,7 @@ source "$SCRIPT_DIR/llama-api.sh"
 
 # Parse arguments
 MODEL_ID="${1:-}"
-USERS="${2:-1}"
+CLI_USERS="${2:-}"
 
 if [ -z "$MODEL_ID" ]; then
     log_msg "ERROR" "Model ID required for llama-server"
@@ -21,9 +21,7 @@ if [ -z "$MODEL_ID" ]; then
     exit $EXIT_ERROR
 fi
 
-echo "→ Starting llama-server with model: $MODEL_ID (users: $USERS)..." >&2
-
-# Get model configuration
+# Get model configuration and resolve standardized parameters
 MODEL_CONFIG=$(get_model_config "$MODEL_ID")
 
 if [ -z "$MODEL_CONFIG" ]; then
@@ -31,6 +29,27 @@ if [ -z "$MODEL_CONFIG" ]; then
     json_output "error" "start" "llama" "{\"message\":\"Model not found in configuration\"}"
     exit $EXIT_NOT_FOUND
 fi
+
+RESOLVED_PARAMS=$(resolve_model_params "$MODEL_ID" "llama" "$CLI_USERS")
+rc=$?
+if [ $rc -ne 0 ]; then
+    json_output "error" "start" "llama" "{\"message\":\"Failed to resolve parameters for model: $MODEL_ID\"}"
+    exit $rc
+fi
+
+USERS=$(jq -r '.users' <<< "$RESOLVED_PARAMS")
+CTX_BASE=$(jq -r '.base_ctx' <<< "$RESOLVED_PARAMS")
+MAX_CTX=$(jq -r '.max_ctx' <<< "$RESOLVED_PARAMS")
+GPU_LAYERS=$(jq -r '.gpu_layers' <<< "$RESOLVED_PARAMS")
+KV_CACHE=$(jq -r '.kv_cache' <<< "$RESOLVED_PARAMS")
+FLASH_ATTN=$(jq -r '.flash_attention' <<< "$RESOLVED_PARAMS")
+THINKING=$(jq -r '.thinking' <<< "$RESOLVED_PARAMS")
+TOOLS=$(jq -r '.tools' <<< "$RESOLVED_PARAMS")
+TTL=$(jq -r '.ttl' <<< "$RESOLVED_PARAMS")
+TTL_SECONDS=$(jq -r '.ttl_seconds' <<< "$RESOLVED_PARAMS")
+MMPROJ_FILE=$(jq -r '.mmproj_file' <<< "$RESOLVED_PARAMS")
+
+echo "→ Starting llama-server with model: $MODEL_ID (users: $USERS)..." >&2
 
 # Extract GGUF filename
 GGUF_FILENAME=$(echo "$MODEL_CONFIG" | jq -r '.file_name')
@@ -55,15 +74,14 @@ BIN_DIR=$(dirname "$BIN_PATH")
 BIN_FILE=$(basename "$BIN_PATH")
 
 echo "→ Binary: $BIN_PATH" >&2
-
-# Get context size from config (default 4096)
-CTX_BASE=$(echo "$MODEL_CONFIG" | jq -r '.engines.llama.base_ctx // .base_ctx // 4096')
-MAX_CTX=$((CTX_BASE * USERS))
-
 echo "→ Context: ${CTX_BASE} x ${USERS} users = ${MAX_CTX}" >&2
 
-# Get GPU layers (default 99 = all)
-GPU_LAYERS=$(echo "$MODEL_CONFIG" | jq -r '.engines.llama.n_gpu_layers // 99')
+# Probe supported optional flags once (safe across llama.cpp versions)
+LLAMA_HELP=$("$BIN_PATH" --help 2>&1 || true)
+
+has_extra_param() {
+    jq -e --arg k "$1" '.extra_params | has($k)' <<< "$RESOLVED_PARAMS" >/dev/null 2>&1
+}
 
 # Check for draft model (optional, for speculative decoding)
 DRAFT_PATTERN=$(echo "$MODEL_CONFIG" | jq -r '.engines.llama.draft_pattern // empty')
@@ -85,7 +103,6 @@ else
 fi
 
 # Check for multimodal projector (optional, for vision/multimodal models)
-MMPROJ_FILE=$(echo "$MODEL_CONFIG" | jq -r '.common.mmproj_file // empty')
 USE_MMPROJ=false
 if [ -n "$MMPROJ_FILE" ]; then
     MMPROJ_PATH=$(find_gguf "$MMPROJ_FILE" "$MODELS_ROOT")
@@ -110,15 +127,60 @@ MODEL_ALIAS=$(echo "$MODEL_CONFIG" | jq -r '.model_id')
 
 # Build unified arguments array
 ARGS=(
-    "--alias" "$MODEL_ALIAS:latest"    
+    "--alias" "$MODEL_ALIAS:latest"
     "--model" "$MODEL_PATH"
-    "--host" "0.0.0.0"
+    "--host" "${LLAMA_BIND:-0.0.0.0}"
     "--port" "$LLAMA_PORT"
     "--ctx-size" "$MAX_CTX"
     "--parallel" "$USERS"
     "--n-gpu-layers" "$GPU_LAYERS"
     "--cont-batching"
 )
+
+# Standardized KV cache quantization
+if [ -n "$KV_CACHE" ]; then
+    has_extra_param "-ctk" || has_extra_param "--cache-type-k" || ARGS+=("-ctk" "$KV_CACHE")
+    has_extra_param "-ctv" || has_extra_param "--cache-type-v" || ARGS+=("-ctv" "$KV_CACHE")
+fi
+
+# Standardized Flash Attention (auto-detect boolean vs value syntax)
+if [ "$FLASH_ATTN" = "true" ] && ! has_extra_param "--flash-attn" && ! has_extra_param "-fa"; then
+    if printf '%s\n' "$LLAMA_HELP" | grep -Eq -- '(--flash-attn|-fa)[^[:cntrl:]]*(on\|off|\[on|auto)'; then
+        ARGS+=("--flash-attn" "on")
+    elif [ -z "$LLAMA_HELP" ] || printf '%s\n' "$LLAMA_HELP" | grep -q -- '--flash-attn'; then
+        ARGS+=("--flash-attn")
+    else
+        log_msg "WARN" "llama-server does not advertise --flash-attn; skipping"
+    fi
+fi
+
+# Standardized Thinking / Reasoning control
+if ! has_extra_param "--reasoning"; then
+    case "$THINKING" in
+        off|on)
+            ARGS+=("--reasoning" "$THINKING")
+            ;;
+        auto|"")
+            ;;
+        *)
+            log_msg "WARN" "Unrecognized thinking mode '$THINKING'; skipping --reasoning"
+            ;;
+    esac
+fi
+
+# Standardized Tool Calling support
+if [ "$TOOLS" = "true" ] && ! has_extra_param "--jinja"; then
+    ARGS+=("--jinja")
+fi
+
+# Standardized Idle TTL (guarded by --help check for older llama-server builds)
+if [ "$TTL_SECONDS" -gt 0 ] && ! has_extra_param "--sleep-idle-seconds"; then
+    if printf '%s\n' "$LLAMA_HELP" | grep -q -- '--sleep-idle-seconds'; then
+        ARGS+=("--sleep-idle-seconds" "$TTL_SECONDS")
+    else
+        log_msg "WARN" "llama-server does not support --sleep-idle-seconds; skipping TTL ($TTL)"
+    fi
+fi
 
 if [ "$USE_DRAFT" = true ]; then
     ARGS+=("--model-draft" "$DRAFT_PATH" "--draft" "$DRAFT_TOKENS" "--n-gpu-layers-draft" "99")
@@ -131,15 +193,15 @@ fi
 # ============================================================================
 # EXTRA PARAMETERS INTEGRATION (Key-Value Object Parser)
 # ============================================================================
-# Safely unpacks '.engines.llama.extra_params' object into the ARGS array
+# Safely unpacks resolved '.extra_params' object into the ARGS array (wins over defaults)
 while IFS= read -r arg; do
     if [ -n "$arg" ]; then
         ARGS+=("$arg")
     fi
-done < <(echo "$MODEL_CONFIG" | jq -r '.engines.llama.extra_params | to_entries[]? | 
-          if .value == true then .key 
-          elif .value == false then empty 
-          else (.key, (.value | tostring)) end')
+done < <(jq -r '.extra_params | to_entries[]? |
+          if .value == true then .key
+          elif .value == false then empty
+          else (.key, (.value | tostring)) end' <<< "$RESOLVED_PARAMS")
 # ============================================================================
 
 # Start the server
@@ -181,9 +243,11 @@ fi
 
 # Wait for process to start
 echo "→ Waiting for server to start..." >&2
+max_attempts="${LLAMA_START_ATTEMPTS:-15}"
+sleep_interval="${LLAMA_START_SLEEP:-4}"
 attempts=0
-while [ $attempts -lt $USERS ] && ! llama_running; do
-    sleep 4; (( attempts++ ))
+while [ $attempts -lt "$max_attempts" ] && ! llama_running; do
+    sleep "$sleep_interval"; (( attempts++ ))
 done
 
 # Check if process is running

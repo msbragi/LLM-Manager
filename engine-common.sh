@@ -261,7 +261,135 @@ get_model_config() {
         return 1
     fi
     
-    jq ".[] | select(.model_id == \"$model_id\")" "$config_file" 2>/dev/null
+    jq --arg id "$model_id" '.[] | select(.model_id == $id)' "$config_file" 2>/dev/null
+}
+
+# Convert a TTL duration string (e.g. 30m, 2h, 90s, 0, -1, 120) to seconds.
+# Returns -1 for infinite ("-1"), 0 for immediate ("0"), or a positive integer.
+ttl_to_seconds() {
+    local raw="${1:-}"
+    local trimmed
+    trimmed=$(printf '%s' "$raw" | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]')
+
+    if [ -z "$trimmed" ]; then
+        log_msg "ERROR" "Invalid TTL: empty value"
+        return 1
+    fi
+
+    if [ "$trimmed" = "-1" ]; then
+        echo "-1"
+        return 0
+    fi
+
+    if [[ "$trimmed" =~ ^([0-9]+)([smh]?)$ ]]; then
+        local num=$((10#${BASH_REMATCH[1]}))
+        local unit="${BASH_REMATCH[2]}"
+        case "$unit" in
+            ""|s) echo "$num" ;;
+            m)    echo $((num * 60)) ;;
+            h)    echo $((num * 3600)) ;;
+        esac
+        return 0
+    fi
+
+    log_msg "ERROR" "Invalid TTL format: '$raw' (expected Ns, Nm, Nh, 0, or -1)"
+    return 1
+}
+
+# Resolve effective static parameters for a model and engine.
+# Precedence: engine.conf defaults -> model params/fields -> engine overrides -> CLI users
+# Args: model_id, engine, [cli_users]
+# Output: canonical JSON object on stdout
+resolve_model_params() {
+    local model_id="$1"
+    local engine="${2:-}"
+    local cli_users="${3:-}"
+
+    local model_config
+    model_config=$(get_model_config "$model_id")
+    if [ -z "$model_config" ]; then
+        log_msg "ERROR" "Model '$model_id' not found in engine-models.json"
+        return "${EXIT_NOT_FOUND:-2}"
+    fi
+
+    if [ -n "$cli_users" ] && ! [[ "$cli_users" =~ ^[1-9][0-9]*$ ]]; then
+        log_msg "ERROR" "Invalid users value: '$cli_users' (expected positive integer)"
+        return "${EXIT_ERROR:-1}"
+    fi
+
+    local def_users="${DEFAULT_USERS:-1}"
+    local def_ttl="${DEFAULT_TTL:-30m}"
+    local def_kv_cache="${DEFAULT_KV_CACHE:-q8_0}"
+    local def_flash_attn="${DEFAULT_FLASH_ATTN:-true}"
+    local def_thinking="${DEFAULT_THINKING:-off}"
+    local def_tools="${DEFAULT_TOOLS:-false}"
+    local def_gpu_layers="${DEFAULT_GPU_LAYERS:-99}"
+
+    local resolved
+    resolved=$(jq -cn \
+        --argjson model "$model_config" \
+        --arg engine "$engine" \
+        --arg cli_users "$cli_users" \
+        --arg def_users "$def_users" \
+        --arg def_ttl "$def_ttl" \
+        --arg def_kv_cache "$def_kv_cache" \
+        --arg def_flash_attn "$def_flash_attn" \
+        --arg def_thinking "$def_thinking" \
+        --arg def_tools "$def_tools" \
+        --arg def_gpu_layers "$def_gpu_layers" \
+        '
+        def first_defined(arr):
+            (arr | map(select(. != null)) | first);
+        def first_nonempty(arr):
+            (arr | map(select(. != null and . != "")) | first) // "";
+        def to_bool:
+            if type == "boolean" then .
+            elif type == "string" then (ascii_downcase | . == "true" or . == "1" or . == "yes")
+            elif type == "number" then (. != 0)
+            else false end;
+
+        ($model.engines[$engine] // {}) as $eng |
+        ($eng.params // {}) as $ep |
+        ($model.params // {}) as $mp |
+
+        (first_defined([$ep.base_ctx, $eng.base_ctx, $mp.base_ctx, $model.base_ctx, 4096]) | tonumber) as $base_ctx |
+        ((if $cli_users != "" then $cli_users else first_defined([$ep.users, $mp.users, $def_users]) end) | tonumber) as $users |
+        (first_defined([$ep.ttl, $mp.ttl, $def_ttl]) | tostring) as $ttl |
+        (first_defined([$ep.thinking, $mp.thinking, $def_thinking]) | tostring | ascii_downcase) as $thinking |
+        (first_defined([$ep.tools, $mp.tools, $def_tools]) | to_bool) as $tools |
+        (first_defined([$ep.kv_cache, $mp.kv_cache, $def_kv_cache]) | tostring) as $kv_cache |
+        (first_defined([$ep.flash_attention, $mp.flash_attention, $def_flash_attn]) | to_bool) as $flash_attention |
+        (first_defined([$ep.gpu_layers, $eng.n_gpu_layers, $mp.gpu_layers, $def_gpu_layers]) | tonumber) as $gpu_layers |
+        first_nonempty([$eng.mmproj_file, $ep.mmproj_file, $mp.mmproj_file, $model.mmproj_file, $model.common.mmproj_file]) as $mmproj_file |
+        ($eng.extra_params // {}) as $extra_params |
+
+        {
+            model_id: $model.model_id,
+            engine: $engine,
+            base_ctx: $base_ctx,
+            users: $users,
+            max_ctx: ($base_ctx * $users),
+            ttl: $ttl,
+            thinking: $thinking,
+            tools: $tools,
+            kv_cache: $kv_cache,
+            flash_attention: $flash_attention,
+            gpu_layers: $gpu_layers,
+            mmproj_file: $mmproj_file,
+            extra_params: $extra_params
+        }
+        ') || {
+        log_msg "ERROR" "Failed to resolve parameters for model '$model_id'"
+        return "${EXIT_ERROR:-1}"
+    }
+
+    local ttl ttl_seconds
+    ttl=$(jq -r '.ttl' <<< "$resolved")
+    if ! ttl_seconds=$(ttl_to_seconds "$ttl"); then
+        return "${EXIT_ERROR:-1}"
+    fi
+
+    jq -c --argjson ttl_seconds "$ttl_seconds" '. + {ttl_seconds: $ttl_seconds}' <<< "$resolved"
 }
 
 # Returns the prompt template string for a given model family

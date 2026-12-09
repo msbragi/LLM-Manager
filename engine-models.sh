@@ -103,6 +103,7 @@ list_models() {
         family: .family,
         file_name: .file_name,
         base_ctx: .base_ctx,
+        params: (.params // {}),
         engines: .engines | keys
     }]" "$models_file" 2>/dev/null)
     

@@ -117,6 +117,42 @@ This aggregates hardware metrics (CPU load, RAM, GPU VRAM availability, Disk spa
 
 ---
 
+## Standardized Static Parameters & Tagged Models
+
+Static engine/model settings are separated from dynamic per-request client parameters:
+
+- **Global defaults ([engine.conf](engine.conf))**: `DEFAULT_USERS`, `DEFAULT_TTL` (memory discard time, e.g. `30m`, `0`, `-1`), `DEFAULT_KV_CACHE` (`q8_0`, `f16`, `q4_0`), `DEFAULT_FLASH_ATTN`, `DEFAULT_THINKING` (`off`, `on`, `auto`), `DEFAULT_TOOLS`, `DEFAULT_GPU_LAYERS`, and `OLLAMA_MAX_LOADED_MODELS`.
+- **Per-model overrides ([engine-models.json](engine-models.json))**: Optional `params` object and engine-specific `extra_params` on **both** `ollama` (Modelfile `PARAMETER` lines) and `llama` (raw `llama-server` CLI flags).
+- **Precedence**: `engine.conf` defaults → model `params` → engine overrides / `extra_params` → optional CLI `[users]`.
+- **Tagged variants**: Untagged model IDs (e.g. `gemma4-12B`) act as the default (e.g. RAG with `thinking: "off"`, `tools: false`). Add a tagged entry such as `gemma4-12B:chat` pointing to the same `.gguf` file with `thinking: "on"` and `tools: true` (for Ollama, `tools: true` preserves the GGUF's embedded chat template instead of overriding it with `engine-templates.json`).
+- **Ollama Modelfile updates**: Existing models in Ollama's registry are reused on `load`. After editing static Modelfile parameters or `engines.ollama.extra_params`, run `./engine-run.sh remove ollama <model_id>` before `./engine-run.sh load ollama <model_id>` to rebuild the Modelfile.
+
+```json
+{
+  "model_id": "gemma4-12B:chat",
+  "display_name": "gemma-4-12B (Chat)",
+  "family": "gemma",
+  "base_ctx": 8192,
+  "file_name": "gemma-4-12B-it-QAT-Q4_0.gguf",
+  "params": {
+    "users": 1,
+    "ttl": "30m",
+    "thinking": "on",
+    "tools": true
+  },
+  "engines": {
+    "ollama": {
+      "loader": "gguf",
+      "ollama_name": "gemma4-12B:chat",
+      "extra_params": { "temperature": 0.7 }
+    },
+    "llama": {
+      "extra_params": { "-ub": "1024", "-b": "2048" }
+    }
+  }
+}
+```
+
 ## Model Loading Strategies (`engine-models.json`)
 
 The manager abstracts how models are handled via three loader strategies defined per model:

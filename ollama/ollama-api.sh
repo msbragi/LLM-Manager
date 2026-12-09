@@ -1,7 +1,7 @@
 #!/bin/bash
 # Ollama API library — source this file from engine scripts; requires engine-common.sh and load_config()
 
-SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$SCRIPT_DIR/../engine-common.sh"
 load_config
 API_HOST=$(get_api_host) || exit "$EXIT_ERROR"
@@ -30,18 +30,26 @@ ollama_running() {
 # Sends a no-op generate request to warm up the model in memory
 ollama_preload_model() {
     local model_ref="$1"
-    local max_users="${2:-1}"
-    local model_config="$3"
+    local resolved_params="$2"
 
-    # Estrae il contesto base usando jq con fallback a 4096
-    local num_ctx=$(echo "$model_config" | jq -r '.engines.ollama.base_ctx // .base_ctx // 4096')
-    local max_ctx=$((num_ctx * max_users))
+    local max_ctx ttl payload
+    max_ctx=$(jq -r '.max_ctx // 4096' <<< "$resolved_params")
+    ttl=$(jq -r '.ttl // "30m"' <<< "$resolved_params")
 
-    # Genera il payload JSON in modo sicuro con jq (senza prompt per un vero no-op preload)
-    local payload=$(jq -n \
-        --arg model "$model_ref" \
-        --argjson ctx "$max_ctx" \
-        '{model: $model, stream: false, options: {num_ctx: $ctx}}')
+    # Build payload safely with jq (no prompt for a true no-op preload)
+    if [[ "$ttl" =~ ^-?[0-9]+$ ]]; then
+        payload=$(jq -cn \
+            --arg model "$model_ref" \
+            --argjson ctx "$max_ctx" \
+            --argjson keep_alive "$ttl" \
+            '{model: $model, stream: false, keep_alive: $keep_alive, options: {num_ctx: $ctx}}')
+    else
+        payload=$(jq -cn \
+            --arg model "$model_ref" \
+            --argjson ctx "$max_ctx" \
+            --arg keep_alive "$ttl" \
+            '{model: $model, stream: false, keep_alive: $keep_alive, options: {num_ctx: $ctx}}')
+    fi
 
     ollama_api_call "generate" "POST" "$payload" > /dev/null
 }
@@ -88,6 +96,15 @@ ollama_execute() {
     local log_file="$LOG_DIR/ollama.log"
     log_msg "INFO" "ollama $action $* → $bin_path"
 
+    local keep_alive="${DEFAULT_TTL:-30m}"
+    local num_parallel="${DEFAULT_USERS:-1}"
+    local max_loaded="${OLLAMA_MAX_LOADED_MODELS:-1}"
+    local kv_cache="${DEFAULT_KV_CACHE:-}"
+    local flash_attn="0"
+    case "${DEFAULT_FLASH_ATTN:-true}" in
+        true|TRUE|1|yes|YES) flash_attn="1" ;;
+    esac
+
     if [ "$OS_TYPE" = "wsl" ]; then
         local ps1_args=(
             -ExecutionPolicy Bypass
@@ -96,41 +113,51 @@ ollama_execute() {
             -BinPath "$(wslpath -w "$bin_path")"
             -OllamaHost "${OLLAMA_BIND}:${OLLAMA_PORT}"
             -ModelsDir "$(wslpath -w "$MODELS_ROOT")"
+            -KeepAlive "$keep_alive"
+            -NumParallel "$num_parallel"
+            -MaxLoadedModels "$max_loaded"
+            -FlashAttention "$flash_attn"
         )
-        
-        [ $# -gt 0 ] && ps1_args+=(-Params "$*")
-        
-        #log_msg "DEBUG" "PowerShell arguments: ${ps1_args[*]}"
 
-	case "$action" in
-	  "stop")
-            	bin_path="$(wslpath -w "$bin_path")"
+        [ -n "$kv_cache" ] && ps1_args+=(-KvCacheType "$kv_cache")
+        [ $# -gt 0 ] && ps1_args+=(-Params "$*")
+
+        case "$action" in
+          "stop")
+                bin_path="$(wslpath -w "$bin_path")"
                 powershell.exe -Command "& '$bin_path' stop" 2>/dev/null
-		;;
-	  "serve")
-          	powershell.exe "${ps1_args[@]}" >> "$log_file" 2>&1 &
-		;;
-	  *)
-          	powershell.exe "${ps1_args[@]}" >> "$log_file" 2>&1
-		;;
-	esac
+                ;;
+          "serve")
+                powershell.exe "${ps1_args[@]}" >> "$log_file" 2>&1 &
+                ;;
+          *)
+                powershell.exe "${ps1_args[@]}" >> "$log_file" 2>&1
+                ;;
+        esac
 
     else
-        OLLAMA_HOST="${OLLAMA_BIND}:${OLLAMA_PORT}" 
-        OLLAMA_MODELS="$MODELS_ROOT" 
-        OLLAMA_KEEP_ALIVE="30m"
-        OLLAMA_ORIGINS="*" 
-	case "$action" in
-	  "stop")
-            	"$bin_path" "stop" >> "$log_file" 2>&1 
-		;;
-	  "serve")
-            	nohup "$bin_path" "$action" "$@" >> "$log_file" 2>&1 &
-		;;
-	  *)
-            	nohup "$bin_path" "$action" "$@" >> "$log_file" 2>&1
-		;;
-	esac
+        (
+            export OLLAMA_HOST="${OLLAMA_BIND}:${OLLAMA_PORT}"
+            export OLLAMA_MODELS="$MODELS_ROOT"
+            export OLLAMA_KEEP_ALIVE="$keep_alive"
+            export OLLAMA_NUM_PARALLEL="$num_parallel"
+            export OLLAMA_MAX_LOADED_MODELS="$max_loaded"
+            export OLLAMA_FLASH_ATTENTION="$flash_attn"
+            export OLLAMA_ORIGINS="*"
+            [ -n "$kv_cache" ] && export OLLAMA_KV_CACHE_TYPE="$kv_cache"
+
+            case "$action" in
+              "stop")
+                    "$bin_path" "stop" >> "$log_file" 2>&1
+                    ;;
+              "serve")
+                    nohup "$bin_path" "$action" "$@" >> "$log_file" 2>&1 &
+                    ;;
+              *)
+                    nohup "$bin_path" "$action" "$@" >> "$log_file" 2>&1
+                    ;;
+            esac
+        )
     fi
 }
 
@@ -178,10 +205,15 @@ ollama_stop() {
 # Builds a Modelfile string for the given model_id using engine-models.json and engine-templates.json
 ollama_create_modelfile() {
     local model_id="$1"
-    local model_config family gguf_path mmproj_path template stops
+    local resolved_params="${2:-}"
+    local model_config family gguf_path mmproj_path
 
     model_config=$(get_model_config "$model_id")
     [ -z "$model_config" ] && return $EXIT_NOT_FOUND
+
+    if [ -z "$resolved_params" ]; then
+        resolved_params=$(resolve_model_params "$model_id" "ollama") || return $?
+    fi
 
     local gguf_file; gguf_file=$(echo "$model_config" | jq -r '.file_name')
     gguf_path=$(find_gguf "$gguf_file" "$MODELS_ROOT")
@@ -190,7 +222,7 @@ ollama_create_modelfile() {
 
     local modelfile="FROM $gguf_path"
 
-    local mmproj_file; mmproj_file=$(echo "$model_config" | jq -r '.engines.ollama.mmproj_file // empty')
+    local mmproj_file; mmproj_file=$(jq -r '.mmproj_file // empty' <<< "$resolved_params")
     if [ -n "$mmproj_file" ]; then
         mmproj_path=$(find_gguf "$mmproj_file" "$MODELS_ROOT")
         if [ -n "$mmproj_path" ]; then
@@ -199,15 +231,56 @@ ollama_create_modelfile() {
         fi
     fi
 
-    family=$(echo "$model_config" | jq -r '.family')
-    local template_str stops_str
-    template_str=$(get_family_template "$family")
-    stops_str=$(get_family_stops "$family")
+    local tools force_template
+    tools=$(jq -r '.tools' <<< "$resolved_params")
+    force_template=$(jq -r '.engines.ollama.force_template // false' <<< "$model_config")
 
-    [ -n "$template_str" ] && modelfile+=$'\n'"TEMPLATE \"\"\"${template_str}\"\"\""
-    [ -n "$stops_str" ] && while IFS= read -r tok; do
-        modelfile+=$'\n'"PARAMETER stop \"${tok}\""
-    done <<< "$stops_str"
+    # When tools=true, preserve the GGUF's embedded chat template unless explicitly forced
+    if [ "$tools" != "true" ] || [ "$force_template" = "true" ]; then
+        family=$(echo "$model_config" | jq -r '.family // empty')
+        local template_str stops_str
+        template_str=$(get_family_template "$family")
+        stops_str=$(get_family_stops "$family")
+
+        [ -n "$template_str" ] && modelfile+=$'\n'"TEMPLATE \"\"\"${template_str}\"\"\""
+        [ -n "$stops_str" ] && while IFS= read -r tok; do
+            [ -n "$tok" ] && modelfile+=$'\n'"PARAMETER stop \"${tok}\""
+        done <<< "$stops_str"
+    else
+        log_msg "INFO" "tools=true: preserving embedded GGUF template for $model_id"
+    fi
+
+    # Standardized PARAMETER directives (unless overridden in extra_params)
+    local max_ctx gpu_layers
+    max_ctx=$(jq -r '.max_ctx' <<< "$resolved_params")
+    gpu_layers=$(jq -r '.gpu_layers' <<< "$resolved_params")
+
+    if ! jq -e '.extra_params | has("num_ctx")' <<< "$resolved_params" >/dev/null 2>&1; then
+        modelfile+=$'\n'"PARAMETER num_ctx ${max_ctx}"
+    fi
+    if ! jq -e '.extra_params | has("num_gpu")' <<< "$resolved_params" >/dev/null 2>&1; then
+        modelfile+=$'\n'"PARAMETER num_gpu ${gpu_layers}"
+    fi
+
+    # Unpack engines.ollama.extra_params into Modelfile PARAMETER lines
+    local extra_lines
+    extra_lines=$(jq -r '
+        def fmt_val:
+            if type == "string" then @json
+            else tostring end;
+        .extra_params | to_entries[]? |
+        if (.value | type) == "array" then
+            .key as $k | .value[] | "PARAMETER \($k) \(fmt_val)"
+        elif .value == null then
+            empty
+        else
+            "PARAMETER \(.key) \(.value | fmt_val)"
+        end
+    ' <<< "$resolved_params")
+
+    if [ -n "$extra_lines" ]; then
+        modelfile+=$'\n'"${extra_lines}"
+    fi
 
     echo "$modelfile"
 }
@@ -215,7 +288,7 @@ ollama_create_modelfile() {
 # Creates an Ollama model from a Modelfile string; cleans up temp file on exit
 ollama_create_model() {
     local model_id="$1" modelfile_content="$2"
-    local bin_path bin_dir modelfile_path
+    local bin_path bin_dir modelfile_path w_path
 
     bin_path=$(find_binary "ollama")
     [ -z "$bin_path" ] && return $EXIT_NOT_FOUND
@@ -224,7 +297,12 @@ ollama_create_model() {
     modelfile_path="$bin_dir/Modelfile-${model_id}"
     echo "$modelfile_content" > "$modelfile_path"
 
-    w_path=$(wslpath -m "$modelfile_path")
+    if [ "$OS_TYPE" = "wsl" ]; then
+        w_path=$(wslpath -m "$modelfile_path")
+    else
+        w_path="$modelfile_path"
+    fi
+
     ollama_execute "create" "$model_id" "-f" "$w_path"
     local rc=$?
     rm -f "$modelfile_path"
@@ -253,15 +331,22 @@ ollama_unload_model() {
 # Returns: 0 on success, EXIT_NOT_FOUND if model not in manifest, EXIT_ERROR on failure
 ollama_load_model() {
     local model_ref="$1" # Can be model_id or native_tag
-    local users="${2:-1}" # Number of users default to 1
-    local model_config=""
+    local cli_users="${2:-}" # Optional CLI users override
+    local model_config="" resolved_params=""
 
-    # 1. Carica la configurazione del modello dal manifest
+    # 1. Carica la configurazione del modello dal manifest e risolvi i parametri
     log_msg "INFO" "Load configuration for $model_ref in manifest..."
     model_config=$(get_model_config "$model_ref")
     if [ -z "$model_config" ]; then
         log_msg "ERROR" "Model $model_ref not found in manifest"
         return $EXIT_NOT_FOUND
+    fi
+
+    resolved_params=$(resolve_model_params "$model_ref" "ollama" "$cli_users")
+    local rc=$?
+    if [ $rc -ne 0 ]; then
+        log_msg "ERROR" "Failed to resolve parameters for $model_ref"
+        return $rc
     fi
 
     # Estraiamo i parametri necessari dal JSON
@@ -274,7 +359,7 @@ ollama_load_model() {
     local all_models; all_models=$(ollama_list_models)
     if echo "$all_models" | grep -q "\"$ollama_name\""; then
         log_msg "INFO" "Model $ollama_name already found in registry, skipping provision."
-        ollama_preload_model "$ollama_name" "$users" "$model_config"
+        ollama_preload_model "$ollama_name" "$resolved_params"
         log_msg "SUCCESS" "Model ready: $ollama_name"
         return 0
     fi
@@ -284,7 +369,7 @@ ollama_load_model() {
     case "$loader" in
         "gguf")
             log_msg "INFO" "Provisioning GGUF model: $ollama_name"
-            local modelfile; modelfile=$(ollama_create_modelfile "$model_ref")
+            local modelfile; modelfile=$(ollama_create_modelfile "$model_ref" "$resolved_params")
             if [ -z "$modelfile" ]; then
                 log_msg "ERROR" "Could not build Modelfile for $model_ref"
                 return $EXIT_NOT_FOUND
@@ -305,7 +390,7 @@ ollama_load_model() {
 
     # 4. Caricamento e riscaldamento del modello in VRAM
     log_msg "INFO" "Warming up model into VRAM..."
-    ollama_preload_model "$ollama_name" "$users" "$model_config"
+    ollama_preload_model "$ollama_name" "$resolved_params"
     log_msg "SUCCESS" "Model ready: $ollama_name"
     return 0
 }

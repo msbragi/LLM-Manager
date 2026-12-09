@@ -49,20 +49,57 @@ build_config() {
     # Command syntax from config
     local commands=$COMMAND_SYNTAX
     
+    # Build static defaults object safely with jq
+    local defaults_json
+    defaults_json=$(jq -cn \
+        --arg users "${DEFAULT_USERS:-1}" \
+        --arg ttl "${DEFAULT_TTL:-30m}" \
+        --arg kv_cache "${DEFAULT_KV_CACHE:-q8_0}" \
+        --arg flash_attn "${DEFAULT_FLASH_ATTN:-true}" \
+        --arg thinking "${DEFAULT_THINKING:-off}" \
+        --arg tools "${DEFAULT_TOOLS:-false}" \
+        --arg gpu_layers "${DEFAULT_GPU_LAYERS:-99}" \
+        --arg ollama_max_loaded "${OLLAMA_MAX_LOADED_MODELS:-1}" \
+        '
+        def to_bool: (ascii_downcase | . == "true" or . == "1" or . == "yes");
+        {
+            users: ($users | tonumber),
+            ttl: $ttl,
+            kv_cache: $kv_cache,
+            flash_attention: ($flash_attn | to_bool),
+            thinking: $thinking,
+            tools: ($tools | to_bool),
+            gpu_layers: ($gpu_layers | tonumber),
+            ollama_max_loaded_models: ($ollama_max_loaded | tonumber)
+        }')
+
     # Build complete configuration response
-    local config="{
-  \"system\": {
-    \"os_type\": \"$OS_TYPE\",
-    \"base_dir\": \"$BASE_DIR\",
-    \"models_root\": \"$MODELS_ROOT\",
-    \"log_dir\": \"$LOG_DIR\"
-  },
-  \"engines\": $engines_array,
-  \"engines_multi_model\": $multi_model_engines,
-  \"multi_engine\": $multi_engine_support,
-  \"models\": $models_registry,
-  \"commands\": $commands
-}"
+    local config
+    config=$(jq -cn \
+        --arg os_type "$OS_TYPE" \
+        --arg base_dir "$BASE_DIR" \
+        --arg models_root "$MODELS_ROOT" \
+        --arg log_dir "$LOG_DIR" \
+        --argjson defaults "$defaults_json" \
+        --argjson engines "$engines_array" \
+        --argjson multi_model "$multi_model_engines" \
+        --argjson multi_engine "$multi_engine_support" \
+        --argjson models "$models_registry" \
+        --argjson commands "$commands" \
+        '{
+            system: {
+                os_type: $os_type,
+                base_dir: $base_dir,
+                models_root: $models_root,
+                log_dir: $log_dir
+            },
+            defaults: $defaults,
+            engines: $engines,
+            engines_multi_model: $multi_model,
+            multi_engine: $multi_engine,
+            models: $models,
+            commands: $commands
+        }')
     
     json_output "success" "config" "system" "$config"
     return $EXIT_SUCCESS

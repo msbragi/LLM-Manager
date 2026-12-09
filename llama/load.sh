@@ -14,9 +14,12 @@ if [ -z "$MODEL_ID" ]; then
     exit $EXIT_ERROR
 fi
 
-"$SCRIPT_DIR/stop.sh"
+"$SCRIPT_DIR/stop.sh" >/dev/null
 EXIT_CODE=$?
-if [ $EXIT_CODE -eq 0 ]; then
-    "$SCRIPT_DIR/start.sh" $@
-    EXIT_CODE=$?
+if [ $EXIT_CODE -ne 0 ]; then
+    json_output "error" "load" "llama" '{"message":"Failed to stop existing llama-server before load"}'
+    exit $EXIT_CODE
 fi
+
+"$SCRIPT_DIR/start.sh" "$@"
+exit $?

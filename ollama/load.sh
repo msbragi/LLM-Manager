@@ -6,7 +6,7 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 source "$SCRIPT_DIR/ollama-api.sh"
 
 MODEL_ID="$1"
-MODEL_USER="${2:-1}"
+MODEL_USER="${2:-}"
 
 if [ -z "$MODEL_ID" ]; then
     log_msg "ERROR" "No model ID provided"
