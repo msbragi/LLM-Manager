@@ -1,6 +1,6 @@
 # LLM-Manager
 
-A lightweight, modular Bash orchestration suite to manage, start, stop, and monitor local and remote LLM inference engines (Ollama, Llama.cpp) with a dual interactive/JSON interface.
+A lightweight, modular Bash orchestration suite to manage, start, stop, and monitor local and remote LLM inference engines (Ollama, Llama.cpp, Strata) with a dual interactive/JSON interface.
 
 Developed primarily to solve the complexity of managing ibrid environments (like Windows hosts from WSL2) and remote deployments via SSH without the overhead of heavy Python or dashboard solutions.
 
@@ -15,7 +15,7 @@ Before running the orchestrator, ensure your environment has the following tools
 
 ## Key Features
 
-- **Multi-Engine Support:** Native orchestration for `ollama` and `llama.cpp` (with `vLLM` planned).
+- **Multi-Engine Support:** Native orchestration for `ollama`, `llama.cpp`, and `strata` (with `vLLM` planned).
 - **Cross-Platform & Hybrid Environments:** Supports native Linux, WSL2, and Windows hosts (orchestrating Windows processes from WSL2 using PowerShell bridges only when necessary, such as starting servers).
 - **Remote Proxying via SSH:** `engine-run.sh` can act as a local proxy, forwarding actions securely to remote servers.
 - **Dual Output Contract:** Prints clean, interactive text to `stderr` for human operators, and structured **JSON to `stdout`** for easy parsing by remote tools, scripts, or Web UIs.
@@ -37,7 +37,8 @@ Before running the orchestrator, ensure your environment has the following tools
 ├── engine-system.sh          # OS-level hardware metrics (CPU, RAM, GPU, Disk)
 ├── logs/                     # Log directory
 ├── llama/                    # Llama.cpp specific scripts
-└── ollama/                   # Ollama specific scripts
+├── ollama/                   # Ollama specific scripts
+└── strata/                   # Strata specific scripts (Windows/ROCm)
 
 ```
 
@@ -162,6 +163,44 @@ The manager abstracts how models are handled via three loader strategies defined
 * `auto`: Uses the local GGUF file if present; otherwise, falls back to a native registry pull.
 
 *Advanced features like multimodal setups (`mmproj`) and speculative decoding (`draft_model` for llama.cpp) are supported natively through configuration.*
+
+---
+
+## Strata Engine (Windows/ROCm)
+
+The `strata` engine targets a **Windows host with ROCm GPUs**, orchestrated from WSL2 via a PowerShell bridge (`strata/strata-start-win.ps1` / `strata/strata-stop-win.ps1`). It exposes an OpenAI-compatible API on port **8082** (configurable via `STRATA_PORT` / `STRATA_BIND` in `engine.conf`), with model packs stored under `STRATA_MODELS_DIR`.
+
+Instead of loader strategies (`native`/`gguf`/`auto`), Strata models are described as **model packs** in an `engines.strata` block of `engine-models.json`:
+
+```json
+{
+  "model_id": "qwen4-35b-a3b",
+  "engines": {
+    "strata": {
+      "strata_model_id": "qwen4-35b-a3b-balanced",
+      "preset": "",
+      "model": "balanced",
+      "family": "qwen4-35b-a3b",
+      "ple": "q4",
+      "vision": "off",
+      "effort": "low",
+      "context": "64k",
+      "parallel": 1,
+      "extra_params": {
+        "--cache-dir": "C:\\Program Data\\strata cache",
+        "--threads": "8"
+      }
+    }
+  }
+}
+```
+
+* `strata_model_id` — id reported by the server's `/v1/models` endpoint (used by `status.sh` / `show.sh`).
+* `preset` — optional named pack; when set, start passes `-Preset` instead of the individual `-Model` / `-Family` / `-Ple` / `-Vision` flags.
+* `extra_params` — raw Strata CLI flags: `true` passes the key alone (`--flash`), `false` omits it, and a value passes `--key value` (values containing spaces are quoted).
+* Context/parallel resolve as `engines.strata` → model `params` → defaults; `start.sh [model_id] [users]` emits a single JSON envelope with the resolved state.
+
+Supported actions: `start`, `stop`, `status`, `load <model> [users]`, `unload <model>` (POSTs `/unload`), `show <model>` (`remove` is not supported for Strata). On native Linux (`OS_TYPE="linux"`), start additionally requires a local `strata` binary; without it the manager exits with code `2` and a JSON error envelope.
 
 ---
 
