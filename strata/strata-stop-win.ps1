@@ -6,7 +6,14 @@ param(
 )
 
 $ErrorActionPreference = "Continue"
-$env:STRATA_DATA_DIR = $StrataDir
+$env:STRATA_DATA_DIR       = $StrataDir
+$env:STRATA_HOME           = $StrataDir
+$env:STRATA_COMPONENTS_DIR = Join-Path $StrataDir "components"
+$env:STRATA_INSTALL_DIR    = Join-Path $StrataDir "install"
+$env:STRATA_RUNTIME_DIR    = Join-Path $StrataDir "runtime"
+$env:STRATA_STATE_DIR      = Join-Path $StrataDir "state"
+$env:STRATA_PROFILE_DIR    = Join-Path $StrataDir "profiles"
+$env:STRATA_SETTINGS_FILE  = Join-Path $StrataDir "settings.json"
 $strataCmd = Join-Path $StrataDir "terminal\current\bin\strata.cmd"
 
 if (-not (Test-Path $strataCmd)) {
