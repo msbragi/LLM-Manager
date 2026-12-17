@@ -170,6 +170,23 @@ The manager abstracts how models are handled via three loader strategies defined
 
 The `strata` engine targets a **Windows host with ROCm GPUs**, orchestrated from WSL2 via a PowerShell bridge (`strata/strata-start-win.ps1` / `strata/strata-stop-win.ps1`). It exposes an OpenAI-compatible API on port **8082** (configurable via `STRATA_PORT` / `STRATA_BIND` in `engine.conf`), with model packs stored under `STRATA_MODELS_DIR`.
 
+### Windows Installation & Updates (`strata/strata-install-win.ps1`)
+
+To install or update Strata cleanly inside a single engine directory (default `C:\ai\engines\Strata`) without scattering files across `AppData`, run the self-contained PowerShell installer on the Windows host:
+
+```powershell
+# Fresh install (anchors all STRATA_* env vars, installs Terminal + auto-detected GPU Engine)
+.\strata\strata-install-win.ps1 -StrataDir "C:\ai\engines\Strata"
+
+# Fresh install after removing legacy AppData\Strata leftovers (never touches Models\Strata)
+.\strata\strata-install-win.ps1 -StrataDir "C:\ai\engines\Strata" -Clean
+
+# Future updates (skips install.ps1 and runs signed `strata update` in place)
+.\strata\strata-install-win.ps1 -UpdateOnly
+```
+
+Both `strata-start-win.ps1` and `strata-stop-win.ps1` also set all `STRATA_*` directory variables (`STRATA_DATA_DIR`, `STRATA_HOME`, `STRATA_COMPONENTS_DIR`, `STRATA_INSTALL_DIR`, `STRATA_RUNTIME_DIR`, `STRATA_STATE_DIR`, `STRATA_PROFILE_DIR`, `STRATA_SETTINGS_FILE`) relative to `$StrataDir`.
+
 Instead of loader strategies (`native`/`gguf`/`auto`), Strata models are described as **model packs** in an `engines.strata` block of `engine-models.json`:
 
 ```json
