@@ -113,5 +113,32 @@
         "extra_params": {}
       }
     }
+  },
+  {
+    "model_id": "qwen4-35b-a3b-rag",
+    "display_name": "Qwen4-35B-A3B RAG (Strata)",
+    "search_term": "Qwen4-35B-A3B-Strata",
+    "family": "qwen",
+    "base_ctx": 16384,
+    "file_name": null,
+    "params": {
+      "thinking": "off",
+      "tools": false
+    },
+    "engines": {
+      "strata": {
+        "loader": "pack",
+        "strata_model_id": "qwen4-35b-a3b-balanced",
+        "preset": "",
+        "model": "balanced",
+        "family": "qwen4-35b-a3b",
+        "ple": "q4",
+        "vision": "off",
+        "effort": "low",
+        "context": "16k",
+        "parallel": 1,
+        "extra_params": {}
+      }
+    }
   }
 ]

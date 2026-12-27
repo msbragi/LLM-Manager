@@ -21,6 +21,21 @@ if [ -z "$MODEL_ID" ]; then
     exit $EXIT_ERROR
 fi
 
+# Prevent starting a second llama-server when one is already listening on LLAMA_PORT
+if llama_running; then
+    CURRENT_MODEL=$(curl -sSf --max-time 2 "http://${API_HOST}:${LLAMA_PORT}/v1/models" 2>/dev/null | jq -r '.data[0].id // .models[0].name // empty' 2>/dev/null || true)
+    if [ -n "$CURRENT_MODEL" ]; then
+        MSG="llama-server is already running on port ${LLAMA_PORT} (loaded: ${CURRENT_MODEL}). Stop it first with: engine-run.sh stop llama"
+    else
+        MSG="llama-server is already running on port ${LLAMA_PORT}. Stop it first with: engine-run.sh stop llama"
+    fi
+    log_msg "WARN" "$MSG"
+    DATA=$(jq -cn --arg state "running" --argjson port "$LLAMA_PORT" --arg current_model "$CURRENT_MODEL" --arg message "$MSG" \
+        '{state: $state, port: $port, current_model: $current_model, message: $message}')
+    json_output "error" "start" "llama" "$DATA"
+    exit $EXIT_ALREADY_RUNNING
+fi
+
 # Get model configuration and resolve standardized parameters
 MODEL_CONFIG=$(get_model_config "$MODEL_ID")
 
@@ -103,9 +118,18 @@ else
 fi
 
 # Check for multimodal projector (optional, for vision/multimodal models)
+# Search near the GGUF first (same dir, then parent model dir) before falling back to MODELS_ROOT
 USE_MMPROJ=false
 if [ -n "$MMPROJ_FILE" ]; then
-    MMPROJ_PATH=$(find_gguf "$MMPROJ_FILE" "$MODELS_ROOT")
+    GGUF_DIR=$(dirname "$GGUF_PATH")
+    GGUF_PARENT=$(dirname "$GGUF_DIR")
+    MMPROJ_PATH=$(find_gguf "$MMPROJ_FILE" "$GGUF_DIR")
+    if [ -z "$MMPROJ_PATH" ] && [[ "$GGUF_PARENT" == "$MODELS_ROOT"/* ]]; then
+        MMPROJ_PATH=$(find_gguf "$MMPROJ_FILE" "$GGUF_PARENT")
+    fi
+    if [ -z "$MMPROJ_PATH" ]; then
+        MMPROJ_PATH=$(find_gguf "$MMPROJ_FILE" "$MODELS_ROOT")
+    fi
     if [ -n "$MMPROJ_PATH" ]; then
         echo "→ Found mmproj: $MMPROJ_PATH" >&2
         USE_MMPROJ=true
