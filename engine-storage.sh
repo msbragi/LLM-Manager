@@ -828,7 +828,7 @@ cmd_scan() {
             "$disk_used_pct"
     fi
     echo "───────────────────────────────────────────────────────────────────────────────────────────────────────────────"
-    printf "  %-18s | %-38s | %10s | %-11s | %-24s\n" "PROVIDER" "MODEL" "SIZE" "IN USE" "MANIFEST"
+    printf "  %-59s | %10s | %-11s | %-24s\n" "PROVIDER/MODEL" "SIZE" "IN USE" "MANIFEST"
     echo "───────────────────────────────────────────────────────────────────────────────────────────────────────────────"
 
     if [ "${#displayed_gguf_rows[@]}" -eq 0 ]; then
@@ -841,9 +841,8 @@ cmd_scan() {
         local row prov mod sz use man rel orph
         for row in "${displayed_gguf_rows[@]}"; do
             IFS='|' read -r prov mod sz use man rel orph <<< "$row"
-            printf "  %-18s | %-38s | %10s | %-11s | %-24s\n" \
-                "$(trunc_str "$prov" 18)" \
-                "$(trunc_str "$mod" 38)" \
+            printf "  %-59s | %10s | %-11s | %-24s\n" \
+                "$rel" \
                 "$(format_bytes "$sz")" \
                 "$(trunc_str "$use" 11)" \
                 "$(trunc_str "$man" 24)"
@@ -857,9 +856,8 @@ cmd_scan() {
         local row eng rlabel sz use hint
         for row in "${managed_rows[@]}"; do
             IFS='|' read -r eng rlabel sz use hint <<< "$row"
-            printf "  %-18s | %-38s | %10s | %-11s | %-24s\n" \
-                "$(trunc_str "$eng" 18)" \
-                "$(trunc_str "$rlabel" 38)" \
+            printf "  %-59s | %10s | %-11s | %-24s\n" \
+                "$eng/$rlabel" \
                 "$(format_bytes "$sz")" \
                 "$(trunc_str "$use" 11)" \
                 "$(trunc_str "$hint" 24)"

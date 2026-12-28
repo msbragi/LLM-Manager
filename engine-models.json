@@ -140,5 +140,36 @@
         "extra_params": {}
       }
     }
+  },
+  {
+    "model_id": "qwen4-35b-a3b-abliterated",
+    "display_name": "Qwen4-35B-A3B Abliterated (Strata Balanced-v3)",
+    "search_term": "Qwen4-35B-A3B-abliterated-Strata",
+    "family": "qwen",
+    "base_ctx": 65536,
+    "file_name": null,
+    "params": {
+      "thinking": "off",
+      "tools": true
+    },
+    "engines": {
+      "strata": {
+        "loader": "pack",
+        "strata_model_id": "qwen4-35b-a3b-abliterated",
+        "preset": "",
+        "model": "balanced",
+        "family": "qwen4-35b-a3b",
+        "ple": "q4",
+        "vision": "on",
+        "effort": "low",
+        "context": "64k",
+        "parallel": 1,
+        "extra_params": {
+          "--model-path": "C:\\ai\\engines\\Models\\SC117\\Qwen4-35B-A3B-abliterated-Strata\\Qwen4-35B-A3B-Balanced-v3-abliterated.strata",
+          "--custom-label": "qwen4-35b-a3b-abliterated",
+          "--save-preset": "qwen4-35b-a3b-abliterated"
+        }
+      }
+    }
   }
 ]
