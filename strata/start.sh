@@ -26,8 +26,8 @@ if [ -z "$MODEL_ID" ]; then
     log_msg "INFO" "No model_id — preset-only launch with STRATA_DEFAULT_PRESET='${STRATA_DEFAULT_PRESET}'"
     RESOLVED=$(jq -cn \
         --arg preset "${STRATA_DEFAULT_PRESET}" \
-        '{preset: $preset, model: "balanced", family: "", ple: "q4",
-          vision: "off", effort: "low", context: "64k", parallel: 1,
+        '{preset: $preset, model: "", family: "", ple: "",
+          vision: "", effort: "", context: "64k", parallel: 1,
           extra_params: {}, strata_model_id: $preset}') || {
         log_msg "ERROR" "Failed to build preset launch payload"
         json_output "error" "start" "strata" \

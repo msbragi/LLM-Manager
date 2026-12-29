@@ -4,9 +4,17 @@ Concise rules for coding agents working in this repository.
 
 ## 1. Execution Discipline (IMPORTANT)
 - **Strict scope:** Read **only** the files explicitly named in the task (plus at most one reference script if needed). Do **not** scan, grep, or re-read the whole codebase.
+- **Minimal reasoning:** Keep internal reasoning ultra-brief (a few sentences max); begin editing and verifying immediately rather than drafting entire files inside reasoning tokens.
 - **No full-doc rereads:** When asked to execute a specific Phase from a plan (e.g. `docs/strata-integration-plan.md`), read **only** that Phase and its referenced section — not the entire document.
-- **Targeted verification only:** After creating/editing the requested files, run **only** the verification command(s) for the current step (e.g. `bash -n <file>` and the 1–2 commands for that step). Do **not** run full regression suites or explore unrelated scripts unless explicitly asked.
-- **Stop immediately when done:** As soon as the step's verification passes, output a concise summary (3–6 lines: files changed + verification result) and **STOP**. Do not perform extra "just in case" checks.
+- **Iterative targeted verification:** After creating/editing the requested files, run **only** the targeted verification command(s) for the current step (e.g. `bash -n <file>` and the 1–2 commands for that step). Do **not** stop on the first error: fix and re-run until verification exits `0` (max 3 attempts on the same error; never weaken or skip tests to force a pass). Do **not** run full regression suites or explore unrelated scripts unless explicitly asked.
+- **Pre-exit self-review & `git status` check:** Before finishing, do a brief self-review of your changes and run `git status --short` to confirm **zero out-of-scope or legacy files** were modified.
+- **Compact report & STOP:** As soon as verification exits `0` (or after 3 failed attempts on the same error), output **only** this compact report and **STOP** immediately:
+  ```text
+  RESULT: OK | BLOCKED
+  FILES: <comma-separated list of created/modified files>
+  VERIFY: <command> -> exit <code> (<brief pass/fail count>)
+  NOTES: <optional 1-2 lines: edge cases, assumptions, or blocker details; "none" if clean>
+  ```
 
 ## 2. Repository Contract
 - **Dual Output Contract:**

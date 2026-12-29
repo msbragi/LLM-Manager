@@ -114,11 +114,11 @@ strata_resolve_pack_args() {
         --argjson strata "$strata_block" \
         '{
             preset:          ($strata.preset // ""),
-            model:           ($strata.model // "balanced"),
+            model:           ($strata.model // ""),
             family:          ($strata.family // ""),
-            ple:             ($strata.ple // "q4"),
-            vision:          ($strata.vision // "off"),
-            effort:          ($strata.effort // "low"),
+            ple:             ($strata.ple // ""),
+            vision:          ($strata.vision // ""),
+            effort:          ($strata.effort // ""),
             context:         ($strata.context // "64k"),
             parallel:        ($resolved.users // $strata.parallel // 1),
             extra_params:    ($strata.extra_params // {}),
@@ -142,11 +142,11 @@ strata_start_pack() {
 
     local preset model family ple vision effort context parallel extra_params
     preset=$(jq -r '.preset // ""' <<< "$resolved")
-    model=$(jq -r '.model // "balanced"' <<< "$resolved")
+    model=$(jq -r '.model // ""' <<< "$resolved")
     family=$(jq -r '.family // ""' <<< "$resolved")
-    ple=$(jq -r '.ple // "q4"' <<< "$resolved")
-    vision=$(jq -r '.vision // "off"' <<< "$resolved")
-    effort=$(jq -r '.effort // "low"' <<< "$resolved")
+    ple=$(jq -r '.ple // ""' <<< "$resolved")
+    vision=$(jq -r '.vision // ""' <<< "$resolved")
+    effort=$(jq -r '.effort // ""' <<< "$resolved")
     context=$(jq -r '.context // "64k"' <<< "$resolved")
     parallel=$(jq -r '.parallel // 1' <<< "$resolved")
     extra_params=$(jq -c '.extra_params // {}' <<< "$resolved")
@@ -190,9 +190,15 @@ strata_start_pack() {
             # Preset mode: the only launch mode (skips all pack flags in .ps1)
             ps_args+=(-Preset "$preset")
         else
-            ps_args+=(-Model "$model" -Family "$family" -Ple "$ple" -Vision "$vision")
+            [ -n "$model" ]  && ps_args+=(-Model "$model")
+            [ -n "$family" ] && ps_args+=(-Family "$family")
+            [ -n "$ple" ]    && ps_args+=(-Ple "$ple")
+            [ -n "$vision" ] && ps_args+=(-Vision "$vision")
         fi
-        ps_args+=(-Context "$context" -Parallel "$parallel" -Effort "$effort" -Port "$STRATA_PORT")
+        [ -n "$context" ]  && ps_args+=(-Context "$context")
+        [ -n "$parallel" ] && ps_args+=(-Parallel "$parallel")
+        [ -n "$effort" ]   && ps_args+=(-Effort "$effort")
+        ps_args+=(-Port "$STRATA_PORT")
         ps_args+=("${net_args[@]}")
         [ -n "$extra_args_str" ] && ps_args+=(-ExtraParams "$extra_args_str")
         ps_args+=(-NoTui)

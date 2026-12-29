@@ -2,13 +2,13 @@ param(
     [string]$StrataDir  = $PSScriptRoot,
     [string]$ModelsDir  = (Join-Path (Split-Path $PSScriptRoot -Parent) "Models\Strata"),
     [string]$Preset     = "",
-    [string]$Model      = "balanced",
-    [string]$Family     = "qwen4-35b-a3b",
-    [string]$Ple        = "q4",
+    [string]$Model      = "",
+    [string]$Family     = "",
+    [string]$Ple        = "",
     [string]$Context    = "64k",
     [int]$Parallel      = 1,
-    [string]$Effort     = "low",
-    [string]$Vision     = "off",
+    [string]$Effort     = "",
+    [string]$Vision     = "",
     [string]$Access     = "lan",
     [string]$Listen     = "",
     [int]$Port          = 8082,
@@ -40,22 +40,17 @@ $argsList = @("launch")
 if ($Preset) {
     $argsList += @("--preset", $Preset)
 } else {
-    $argsList += @(
-        "--model",    $Model,
-        "--family",   $Family,
-        "--data-dir", $ModelsDir,
-        "--ple",      $Ple,
-        "--vision",   $Vision
-    )
+    if ($Model)     { $argsList += @("--model",    $Model) }
+    if ($Family)    { $argsList += @("--family",   $Family) }
+    if ($ModelsDir) { $argsList += @("--data-dir", $ModelsDir) }
+    if ($Ple)       { $argsList += @("--ple",      $Ple) }
+    if ($Vision)    { $argsList += @("--vision",   $Vision) }
 }
 
-$argsList += @(
-    "--context",  $Context,
-    "--parallel", $Parallel.ToString(),
-    "--effort",   $Effort,
-    "--port",     $Port.ToString(),
-    "--yes"
-)
+if ($Context)        { $argsList += @("--context",  $Context) }
+if ($Parallel -gt 0) { $argsList += @("--parallel", $Parallel.ToString()) }
+if ($Effort)         { $argsList += @("--effort",   $Effort) }
+$argsList += @("--port", $Port.ToString(), "--yes")
 
 if ($Listen) {
     $argsList += @("--access", "address", "--listen", $Listen)

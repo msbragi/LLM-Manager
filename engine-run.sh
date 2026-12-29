@@ -107,8 +107,12 @@ if ! echo "$VALID_ENGINES" | grep -qw "$ENGINE"; then
     exit $EXIT_ERROR
 fi
 
-# Build script path - new structure: ENGINE/ACTION.sh
-SCRIPT_PATH="$SCRIPT_DIR/$ENGINE/$ACTION.sh"
+# Build script path - standard: ENGINE/ACTION.sh; cmd: ENGINE/ENGINE-cmd.sh
+if [ "$ACTION" = "cmd" ]; then
+    SCRIPT_PATH="$SCRIPT_DIR/$ENGINE/$ENGINE-cmd.sh"
+else
+    SCRIPT_PATH="$SCRIPT_DIR/$ENGINE/$ACTION.sh"
+fi
 echo "→ Target script: $SCRIPT_PATH" >&2
 
 # Check if script exists
@@ -119,6 +123,9 @@ fi
 
 # Execute the script
 echo "→ Executing script..." >&2
+if [ "$ACTION" = "cmd" ]; then
+    exec bash "$SCRIPT_PATH" "$@"
+fi
 bash "$SCRIPT_PATH" "$@"
 EXIT_CODE=$?
 

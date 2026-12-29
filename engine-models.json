@@ -68,26 +68,6 @@
     }
   },
   {
-    "model_id": "granite4-350m",
-    "display_name": "Granite4 350M",
-    "search_term": "Granite4-350M",
-    "family": "granite",
-    "base_ctx": 1024,
-    "file_name": "Granite4-350M-Q4.gguf",
-    "params": {},
-    "engines": {
-      "ollama": {
-        "loader": "native",
-        "native_tag": "granite4:350m",
-        "ollama_name": "granite4-350m",
-        "extra_params": {}
-      },
-      "llama": {
-        "extra_params": {}
-      }
-    }
-  },
-  {
     "model_id": "qwen4-35b-a3b",
     "display_name": "Qwen4-35B-A3B (Strata)",
     "search_term": "Qwen4-35B-A3B-Strata",
@@ -106,36 +86,9 @@
         "model": "balanced",
         "family": "qwen4-35b-a3b",
         "ple": "q4",
-        "vision": "off",
+        "vision": "on",
         "effort": "low",
         "context": "64k",
-        "parallel": 1,
-        "extra_params": {}
-      }
-    }
-  },
-  {
-    "model_id": "qwen4-35b-a3b-rag",
-    "display_name": "Qwen4-35B-A3B RAG (Strata)",
-    "search_term": "Qwen4-35B-A3B-Strata",
-    "family": "qwen",
-    "base_ctx": 16384,
-    "file_name": null,
-    "params": {
-      "thinking": "off",
-      "tools": false
-    },
-    "engines": {
-      "strata": {
-        "loader": "pack",
-        "strata_model_id": "qwen4-35b-a3b-balanced",
-        "preset": "",
-        "model": "balanced",
-        "family": "qwen4-35b-a3b",
-        "ple": "q4",
-        "vision": "off",
-        "effort": "low",
-        "context": "16k",
         "parallel": 1,
         "extra_params": {}
       }
@@ -168,6 +121,34 @@
           "--model-path": "C:\\ai\\engines\\Models\\SC117\\Qwen4-35B-A3B-abliterated-Strata\\Qwen4-35B-A3B-Balanced-v3-abliterated.strata",
           "--custom-label": "qwen4-35b-a3b-abliterated",
           "--save-preset": "qwen4-35b-a3b-abliterated"
+        }
+      }
+    }
+  },
+  {
+    "model_id": "nemochonk-nano-95b",
+    "display_name": "NemoChonk-Nano-95B-A7B Compact (Strata)",
+    "search_term": "NemoChonk-Nano-95B-A7B",
+    "family": "nemochonk",
+    "base_ctx": 131072,
+    "file_name": null,
+    "params": {
+      "thinking": "off",
+      "tools": true
+    },
+    "engines": {
+      "strata": {
+        "loader": "pack",
+        "strata_model_id": "nemochonk-nano-95b-compact",
+        "preset": "",
+        "model": "compact",
+        "family": "nemochonk",
+        "vision": "gpu",
+        "context": "128k",
+        "parallel": 1,
+        "extra_params": {
+          "--model-path": "C:\\ai\\engines\\Models\\strata-engine\\NemoChonk-Nano-95B-A7B-Preview-Strata\\NemoChonk-Nano-95B-A7B-Compact.strata",
+          "--custom-label": "nemochonk-nano-95b-compact"
         }
       }
     }
